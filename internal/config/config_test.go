@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -50,9 +51,13 @@ func TestWriteThenLoadRoundTrip(t *testing.T) {
 	if err := Write(path, Default()); err != nil {
 		t.Fatal(err)
 	}
-	info, _ := os.Stat(path)
-	if info.Mode().Perm() != 0o600 {
-		t.Fatalf("mode = %v", info.Mode().Perm())
+	// Windows has no Unix permission bits (Go always reports 0666 there); the
+	// file is protected by the per-user %AppData% folder instead.
+	if runtime.GOOS != "windows" {
+		info, _ := os.Stat(path)
+		if info.Mode().Perm() != 0o600 {
+			t.Fatalf("mode = %v", info.Mode().Perm())
+		}
 	}
 	got, err := Load(path)
 	if err != nil || len(got.Providers) != 2 || got.MaxChars != 8000 {
