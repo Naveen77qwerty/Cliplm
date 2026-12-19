@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -47,6 +48,14 @@ func TestFakeTool(t *testing.T) {
 			os.Exit(1)
 		}
 		fmt.Printf("image has %d bytes\n", len(b))
+	case "pwd":
+		dir, _ := os.Getwd()
+		entries, _ := os.ReadDir(dir)
+		names := make([]string, len(entries))
+		for i, e := range entries {
+			names[i] = e.Name()
+		}
+		fmt.Printf("%s contains [%s]\n", dir, strings.Join(names, " "))
 	case "coloured":
 		fmt.Println("\x1b[1;32mB\x1b[0m\x1b[?25h")
 	case "fail":
@@ -103,6 +112,23 @@ func TestScreenshotIsWrittenToAFileTheToolCanRead(t *testing.T) {
 	}
 }
 
+// AI tools only read files inside their working directory, so the tool must be
+// run in the directory holding the screenshot, and nothing else.
+func TestToolRunsInAnEmptyDirectoryHoldingTheScreenshot(t *testing.T) {
+	c := fakeTool(t, "pwd")
+	c.ImageArgv = c.Argv
+	got, err := c.Ask(background, Request{Image: []byte("x")})
+	if err != nil || !strings.HasSuffix(got, "contains [question.png]") {
+		t.Fatalf("got %q, %v", got, err)
+	}
+
+	c = fakeTool(t, "pwd")
+	got, err = c.Ask(background, Request{Text: "q"})
+	if err != nil || !strings.HasSuffix(got, "contains []") {
+		t.Fatalf("text run should get an empty directory: %q, %v", got, err)
+	}
+}
+
 func TestTemporaryScreenshotIsDeletedAfterwards(t *testing.T) {
 	c := fakeTool(t, "echo-args")
 	c.ImageArgv = append(c.Argv, "{image}")
@@ -110,8 +136,12 @@ func TestTemporaryScreenshotIsDeletedAfterwards(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(got); !os.IsNotExist(err) {
-		t.Fatalf("%s should have been deleted, stat gave %v", got, err)
+	path := strings.TrimPrefix(got, "{image}|")
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("%s should have been deleted, stat gave %v", path, err)
+	}
+	if _, err := os.Stat(filepath.Dir(path)); !os.IsNotExist(err) {
+		t.Fatalf("the working directory should have been deleted too")
 	}
 }
 

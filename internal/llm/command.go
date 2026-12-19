@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -46,7 +47,7 @@ func (c *Command) Ask(ctx context.Context, req Request) (string, error) {
 		return "", errors.New("no command configured")
 	}
 
-	imagePath, cleanup, err := writeTempPNG(req.Image)
+	workdir, imagePath, cleanup, err := prepareWorkspace(req.Image)
 	if err != nil {
 		return "", err
 	}
@@ -67,6 +68,10 @@ func (c *Command) Ask(ctx context.Context, req Request) (string, error) {
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, bin, args[1:]...)
+	// Run in the empty directory holding the screenshot. AI tools restrict
+	// themselves to their working directory, so a screenshot anywhere else is
+	// refused, and an unrelated directory would feed them stray project files.
+	cmd.Dir = workdir
 	if !promptInArgs {
 		cmd.Stdin = strings.NewReader(prompt)
 	}
@@ -144,26 +149,23 @@ func expand(argv []string, prompt, imagePath string) (args []string, promptInArg
 	return args, promptInArgs
 }
 
-// writeTempPNG saves a screenshot where a command-line tool can read it.
-func writeTempPNG(png []byte) (path string, cleanup func(), err error) {
-	if len(png) == 0 {
-		return "", func() {}, nil
-	}
-	f, err := os.CreateTemp("", "cliplm-*.png")
+// prepareWorkspace makes an empty directory for the tool to run in, holding
+// the screenshot if there is one.
+func prepareWorkspace(png []byte) (dir, imagePath string, cleanup func(), err error) {
+	dir, err = os.MkdirTemp("", "cliplm-*")
 	if err != nil {
-		return "", func() {}, fmt.Errorf("could not save the screenshot for the tool to read: %w", err)
+		return "", "", func() {}, fmt.Errorf("could not make a working directory for the tool: %w", err)
 	}
-	cleanup = func() { os.Remove(f.Name()) }
-	if _, err := f.Write(png); err != nil {
-		f.Close()
+	cleanup = func() { os.RemoveAll(dir) }
+	if len(png) == 0 {
+		return dir, "", cleanup, nil
+	}
+	imagePath = filepath.Join(dir, "question.png")
+	if err := os.WriteFile(imagePath, png, 0o600); err != nil {
 		cleanup()
-		return "", func() {}, err
+		return "", "", func() {}, fmt.Errorf("could not save the screenshot for the tool to read: %w", err)
 	}
-	if err := f.Close(); err != nil {
-		cleanup()
-		return "", func() {}, err
-	}
-	return f.Name(), cleanup, nil
+	return dir, imagePath, cleanup, nil
 }
 
 // ansi matches the escape sequences terminal tools print for colour and
