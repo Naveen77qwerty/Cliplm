@@ -1,0 +1,199 @@
+package llm
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+// fakeTool lets this test binary stand in for a terminal AI tool, so the tests
+// run on every operating system without shell scripts.
+func fakeTool(t *testing.T, mode string, argv ...string) *Command {
+	t.Helper()
+	t.Setenv("CLIPLM_FAKE_TOOL", mode)
+	args := append([]string{os.Args[0], "-test.run=TestFakeTool", "--"}, argv...)
+	return &Command{ProviderName: "fake", Argv: args, Timeout: 10 * time.Second}
+}
+
+// TestFakeTool is the fake tool itself: it only does anything when run as a
+// child process with CLIPLM_FAKE_TOOL set.
+func TestFakeTool(t *testing.T) {
+	mode := os.Getenv("CLIPLM_FAKE_TOOL")
+	if mode == "" {
+		t.Skip("helper process, not a real test")
+	}
+	args := os.Args
+	for len(args) > 0 {
+		if args[0] == "--" {
+			args = args[1:]
+			break
+		}
+		args = args[1:]
+	}
+
+	switch mode {
+	case "echo-stdin":
+		io.Copy(os.Stdout, os.Stdin)
+	case "echo-args":
+		fmt.Println(strings.Join(args, "|"))
+	case "report-image":
+		b, err := os.ReadFile(args[0])
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "cannot read image:", err)
+			os.Exit(1)
+		}
+		fmt.Printf("image has %d bytes\n", len(b))
+	case "coloured":
+		fmt.Println("\x1b[1;32mB\x1b[0m\x1b[?25h")
+	case "fail":
+		fmt.Fprintln(os.Stderr, "not logged in")
+		os.Exit(3)
+	case "silent":
+		fmt.Fprintln(os.Stderr, "nothing to say")
+	case "hang":
+		select {}
+	case "needs-tty":
+		if _, err := io.ReadAll(os.Stdin); err != nil {
+			fmt.Fprintln(os.Stderr, "stdin error:", err)
+			os.Exit(1)
+		}
+		fmt.Println("stdin closed cleanly")
+	}
+	os.Exit(0)
+}
+
+var background = context.Background()
+
+func TestPromptGoesToStdinByDefault(t *testing.T) {
+	c := fakeTool(t, "echo-stdin")
+	got, err := c.Ask(background, Request{System: "be brief", Text: "what is a DFA?"})
+	if err != nil || got != "be brief\n\nwhat is a DFA?" {
+		t.Fatalf("got %q, %v", got, err)
+	}
+}
+
+func TestPromptPlaceholderGoesIntoArguments(t *testing.T) {
+	c := fakeTool(t, "echo-args", "-p", "{prompt}")
+	got, err := c.Ask(background, Request{Text: "hello"})
+	if err != nil || got != "-p|hello" {
+		t.Fatalf("got %q, %v", got, err)
+	}
+}
+
+// A tool started from a keyboard shortcut has no terminal, so it must not be
+// left waiting for input it will never get.
+func TestStdinIsClosedWhenThePromptIsInTheArguments(t *testing.T) {
+	c := fakeTool(t, "needs-tty", "{prompt}")
+	got, err := c.Ask(background, Request{Text: "hello"})
+	if err != nil || got != "stdin closed cleanly" {
+		t.Fatalf("got %q, %v", got, err)
+	}
+}
+
+func TestScreenshotIsWrittenToAFileTheToolCanRead(t *testing.T) {
+	c := fakeTool(t, "report-image")
+	c.ImageArgv = append(c.Argv, "{image}")
+	got, err := c.Ask(background, Request{Image: []byte("pretend-png-bytes")})
+	if err != nil || got != "image has 17 bytes" {
+		t.Fatalf("got %q, %v", got, err)
+	}
+}
+
+func TestTemporaryScreenshotIsDeletedAfterwards(t *testing.T) {
+	c := fakeTool(t, "echo-args")
+	c.ImageArgv = append(c.Argv, "{image}")
+	got, err := c.Ask(background, Request{Image: []byte("x")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(got); !os.IsNotExist(err) {
+		t.Fatalf("%s should have been deleted, stat gave %v", got, err)
+	}
+}
+
+// A text-only tool must say so rather than answer a screenshot blindly, so the
+// client can fall through to one that sees images.
+func TestTextOnlyToolRefusesScreenshots(t *testing.T) {
+	c := fakeTool(t, "echo-stdin")
+	_, err := c.Ask(background, Request{Image: []byte("x")})
+	if err == nil || !strings.Contains(err.Error(), "screenshots") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestColourCodesAreStrippedFromTheAnswer(t *testing.T) {
+	got, err := fakeTool(t, "coloured").Ask(background, Request{Text: "q"})
+	if err != nil || got != "B" {
+		t.Fatalf("got %q, %v", got, err)
+	}
+}
+
+func TestFailingToolReportsItsStderr(t *testing.T) {
+	_, err := fakeTool(t, "fail").Ask(background, Request{Text: "q"})
+	if err == nil || !strings.Contains(err.Error(), "not logged in") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestSilentToolIsAFailure(t *testing.T) {
+	_, err := fakeTool(t, "silent").Ask(background, Request{Text: "q"})
+	if err == nil || !strings.Contains(err.Error(), "no answer") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestHangingToolTimesOut(t *testing.T) {
+	c := fakeTool(t, "hang")
+	c.Timeout = 300 * time.Millisecond
+	start := time.Now()
+	_, err := c.Ask(background, Request{Text: "q"})
+	if err == nil || !strings.Contains(err.Error(), "no answer within") {
+		t.Fatalf("err = %v", err)
+	}
+	if time.Since(start) > 5*time.Second {
+		t.Fatal("the time limit was not applied")
+	}
+}
+
+func TestMissingToolSaysToUseItsFullPath(t *testing.T) {
+	c := &Command{ProviderName: "ghost", Argv: []string{"cliplm-no-such-tool"}}
+	_, err := c.Ask(background, Request{Text: "q"})
+	if err == nil || !strings.Contains(err.Error(), "full path") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// A terminal tool that is not installed must not stop a working one.
+func TestClientFallsBackFromToolToHTTP(t *testing.T) {
+	missing := &Command{ProviderName: "ghost", Argv: []string{"cliplm-no-such-tool"}}
+	c := Client{Backends: []Backend{missing, server(t, 200, reply("4"))}}
+	got, err := c.Ask(background, Request{Text: "2+2"})
+	if err != nil || got != "4" {
+		t.Fatalf("got %q, %v", got, err)
+	}
+}
+
+func TestEmptyCommandIsReported(t *testing.T) {
+	_, err := (&Command{ProviderName: "blank"}).Ask(background, Request{Text: "q"})
+	if err == nil {
+		t.Fatal("want error")
+	}
+}
+
+func TestComplaintPrefersTheLastLines(t *testing.T) {
+	stderr := "loading model\nconnecting\nError: free usage limit reached"
+	if got := complaint(stderr, ""); !strings.Contains(got, "free usage limit reached") {
+		t.Fatalf("got %q", got)
+	}
+	// Some tools put the reason on standard output instead.
+	if got := complaint("", "Error: not logged in"); !strings.Contains(got, "not logged in") {
+		t.Fatalf("got %q", got)
+	}
+	if got := complaint("", ""); got != "no output" {
+		t.Fatalf("got %q", got)
+	}
+}
