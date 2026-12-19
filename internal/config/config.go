@@ -113,7 +113,7 @@ func Write(path string, c Config) error {
 // Resolve turns config entries into usable providers. An entry whose key
 // variable is unset is skipped and reported in skipped; an entry with no key
 // settings at all is kept without a key (a local model).
-func (c Config) Resolve(getenv func(string) string) (usable []llm.Provider, skipped []string) {
+func (c Config) Resolve(getenv func(string) string) (usable []llm.Backend, skipped []string) {
 	for _, p := range c.Providers {
 		key := strings.TrimSpace(p.APIKey)
 		if key == "" && p.APIKeyEnv != "" {
@@ -123,7 +123,12 @@ func (c Config) Resolve(getenv func(string) string) (usable []llm.Provider, skip
 				continue
 			}
 		}
-		usable = append(usable, llm.Provider{Name: p.Name, BaseURL: p.BaseURL, APIKey: key, Model: p.Model})
+		usable = append(usable, &llm.HTTP{
+			ProviderName: p.Name,
+			BaseURL:      p.BaseURL,
+			APIKey:       key,
+			Model:        p.Model,
+		})
 	}
 	return usable, skipped
 }

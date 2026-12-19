@@ -66,8 +66,8 @@ func run(args []string) int {
 }
 
 func runApp(cfg config.Config, notify app.Notifier) int {
-	providers, skipped := cfg.Resolve(os.Getenv)
-	if len(providers) == 0 {
+	backends, skipped := cfg.Resolve(os.Getenv)
+	if len(backends) == 0 {
 		msg := "no usable providers"
 		if len(skipped) > 0 {
 			msg += ". Missing keys: " + fmt.Sprint(skipped)
@@ -83,7 +83,7 @@ func runApp(cfg config.Config, notify app.Notifier) int {
 
 	a := app.App{
 		Board:    clip.System{},
-		Asker:    &llm.Client{Providers: providers},
+		Asker:    &llm.Client{Backends: backends},
 		Notify:   notify,
 		Prompt:   cfg.Prompt,
 		MaxChars: cfg.MaxChars,
