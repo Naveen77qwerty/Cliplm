@@ -6,7 +6,9 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"os/signal"
+	"strings"
 	"time"
 
 	"github.com/gen2brain/beeep"
@@ -66,11 +68,11 @@ func run(args []string) int {
 }
 
 func runApp(cfg config.Config, notify app.Notifier) int {
-	backends, skipped := cfg.Resolve(os.Getenv)
+	backends, skipped := cfg.Resolve(os.Getenv, exec.LookPath)
 	if len(backends) == 0 {
 		msg := "no usable providers"
 		if len(skipped) > 0 {
-			msg += ". Missing keys: " + fmt.Sprint(skipped)
+			msg += ": " + strings.Join(skipped, ", ")
 		}
 		notify("Cliplm: configuration problem", msg)
 		return 1

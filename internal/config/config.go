@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/Naveen77qwerty/cliplm/internal/llm"
 )
@@ -17,13 +18,43 @@ const DefaultPrompt = `You answer questions that the user copies to their clipbo
 - Otherwise reply with a short, direct answer. Do not repeat the question.
 - If you are unsure, give your best answer anyway.`
 
-// Provider is one entry in the config file.
+// Argv is a command line: a list of arguments, or a single string when none of
+// them contains a space.
+type Argv []string
+
+func (a *Argv) UnmarshalJSON(data []byte) error {
+	var list []string
+	if err := json.Unmarshal(data, &list); err == nil {
+		*a = list
+		return nil
+	}
+	var line string
+	if err := json.Unmarshal(data, &line); err != nil {
+		return errors.New("a command must be a string or a list of arguments")
+	}
+	*a = strings.Fields(line)
+	return nil
+}
+
+// Provider is one entry in the config file: either an AI tool in the terminal
+// (command) or an OpenAI-compatible endpoint (base_url and model).
 type Provider struct {
-	Name      string `json:"name"`
-	BaseURL   string `json:"base_url"`
-	Model     string `json:"model"`
+	Name string `json:"name"`
+
+	// An AI tool installed in the terminal, such as claude, codex, opencode or
+	// agy. {prompt} and {image} are filled in; see llm.Command.
+	Command      Argv `json:"command,omitempty"`
+	ImageCommand Argv `json:"image_command,omitempty"`
+
+	// An OpenAI-compatible HTTP endpoint.
+	BaseURL   string `json:"base_url,omitempty"`
+	Model     string `json:"model,omitempty"`
 	APIKeyEnv string `json:"api_key_env,omitempty"` // read from this environment variable
 	APIKey    string `json:"api_key,omitempty"`     // or written directly in the file
+
+	// How long to wait for this provider. Terminal tools are much slower than
+	// endpoints, so each one may set its own.
+	TimeoutSeconds int `json:"timeout_seconds,omitempty"`
 }
 
 // Config is the whole settings file.
@@ -39,6 +70,28 @@ func Default() Config {
 		Prompt:   DefaultPrompt,
 		MaxChars: 8000,
 		Providers: []Provider{
+			// AI tools in the terminal come first: they need no key, and one
+			// that is not installed is skipped.
+			{
+				Name:         "claude",
+				Command:      Argv{"claude", "-p", "{prompt}"},
+				ImageCommand: Argv{"claude", "-p", "{prompt}\n\nThe question is in this image file: {image}"},
+			},
+			{
+				Name:         "agy",
+				Command:      Argv{"agy", "-p", "{prompt}"},
+				ImageCommand: Argv{"agy", "-p", "{prompt}\n\nThe question is in this image file: {image}"},
+			},
+			{
+				Name:         "codex",
+				Command:      Argv{"codex", "exec", "--skip-git-repo-check", "{prompt}"},
+				ImageCommand: Argv{"codex", "exec", "--skip-git-repo-check", "--image", "{image}", "{prompt}"},
+			},
+			{
+				Name:         "opencode",
+				Command:      Argv{"opencode", "run", "{prompt}"},
+				ImageCommand: Argv{"opencode", "run", "--file", "{image}", "{prompt}"},
+			},
 			{
 				Name:      "gemini",
 				BaseURL:   "https://generativelanguage.googleapis.com/v1beta/openai",
@@ -84,8 +137,11 @@ func Load(path string) (Config, error) {
 		c.MaxChars = 8000
 	}
 	for i, p := range c.Providers {
-		if p.BaseURL == "" || p.Model == "" {
-			return Config{}, fmt.Errorf("%s: provider #%d (%q) needs base_url and model", path, i+1, p.Name)
+		switch {
+		case len(p.Command) > 0 && p.BaseURL != "":
+			return Config{}, fmt.Errorf("%s: provider #%d (%q) has both command and base_url; use one or the other", path, i+1, p.Name)
+		case len(p.Command) == 0 && (p.BaseURL == "" || p.Model == ""):
+			return Config{}, fmt.Errorf("%s: provider #%d (%q) needs either command, or base_url and model", path, i+1, p.Name)
 		}
 	}
 	return c, nil
@@ -110,11 +166,28 @@ func Write(path string, c Config) error {
 	return err
 }
 
-// Resolve turns config entries into usable providers. An entry whose key
-// variable is unset is skipped and reported in skipped; an entry with no key
-// settings at all is kept without a key (a local model).
-func (c Config) Resolve(getenv func(string) string) (usable []llm.Backend, skipped []string) {
+// Resolve turns config entries into backends that can actually be used here,
+// using getenv to find API keys and look (exec.LookPath) to find terminal
+// tools. An entry whose key is unset or whose tool is not installed is left
+// out and named in skipped, so one machine's config works on another.
+func (c Config) Resolve(getenv func(string) string, look func(string) (string, error)) (usable []llm.Backend, skipped []string) {
 	for _, p := range c.Providers {
+		timeout := time.Duration(p.TimeoutSeconds) * time.Second
+
+		if len(p.Command) > 0 {
+			if _, err := look(p.Command[0]); err != nil {
+				skipped = append(skipped, fmt.Sprintf("%s (%s is not installed)", p.Name, p.Command[0]))
+				continue
+			}
+			usable = append(usable, &llm.Command{
+				ProviderName: p.Name,
+				Argv:         p.Command,
+				ImageArgv:    p.ImageCommand,
+				Timeout:      timeout,
+			})
+			continue
+		}
+
 		key := strings.TrimSpace(p.APIKey)
 		if key == "" && p.APIKeyEnv != "" {
 			key = strings.TrimSpace(getenv(p.APIKeyEnv))
@@ -128,6 +201,7 @@ func (c Config) Resolve(getenv func(string) string) (usable []llm.Backend, skipp
 			BaseURL:      p.BaseURL,
 			APIKey:       key,
 			Model:        p.Model,
+			Timeout:      timeout,
 		})
 	}
 	return usable, skipped
