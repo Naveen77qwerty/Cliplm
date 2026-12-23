@@ -14,8 +14,12 @@ import (
 )
 
 const DefaultPrompt = `You answer questions that the user copies to their clipboard, as text or as a screenshot.
-- If it is a multiple-choice question, reply with only the correct option (for example "B" or the option text).
+Your reply is pasted exactly as you write it, so it must hold the final answer and nothing else.
+- Settle the answer before you start writing.
+- For a multiple-choice question, reply with only the correct option, such as "B" or "B) 3".
 - Otherwise reply with a short, direct answer. Do not repeat the question.
+- Never show your working, and never correct yourself in the reply: if you change
+  your mind, give only the answer you ended up with.
 - If you are unsure, give your best answer anyway.`
 
 // Argv is a command line: a list of arguments, or a single string when none of
