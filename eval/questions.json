@@ -1,0 +1,142 @@
+[
+ {
+  "id": "toc-dfa",
+  "subject": "Theory of computation",
+  "kind": "text",
+  "q": "The minimum number of states in a DFA that accepts all binary strings ending in '01' is:\nA) 2   B) 3   C) 4   D) 5",
+  "key": "(?i)\\bB\\b|\\b3\\b"
+ },
+ {
+  "id": "calculus",
+  "subject": "Calculus",
+  "kind": "text",
+  "q": "What is the derivative of f(x) = x^3 * ln(x)?",
+  "key": "(?i)(3\\s*x\\s*(\\^?\\s*2|\u00b2)\\s*(\\\\cdot|\\*|\u00b7)?\\s*ln|x\\s*(\\^?\\s*2|\u00b2)\\s*\\(\\s*3\\s*(\\\\cdot|\\*|\u00b7)?\\s*ln)"
+ },
+ {
+  "id": "physics-fall",
+  "subject": "Physics",
+  "kind": "text",
+  "q": "A ball is dropped from rest and falls for 3.0 seconds. Ignoring air resistance and taking g = 9.8 m/s^2, what is its speed?\nA) 9.8 m/s   B) 19.6 m/s   C) 29.4 m/s   D) 88.2 m/s",
+  "key": "(?i)\\bC\\b|29\\.4"
+ },
+ {
+  "id": "chem-moles",
+  "subject": "Chemistry",
+  "kind": "text",
+  "q": "How many moles are in 36 grams of water (H2O)?",
+  "key": "(?i)\\b2\\b|two"
+ },
+ {
+  "id": "bio-atp",
+  "subject": "Biology",
+  "kind": "text",
+  "q": "Which organelle is the main site of ATP production in eukaryotic cells?\nA) Ribosome   B) Mitochondrion   C) Golgi apparatus   D) Lysosome",
+  "key": "(?i)\\bB\\b|mitochondri"
+ },
+ {
+  "id": "history-wall",
+  "subject": "History",
+  "kind": "text",
+  "q": "In which year did the Berlin Wall fall?",
+  "key": "1989"
+ },
+ {
+  "id": "geo-capital",
+  "subject": "Geography",
+  "kind": "text",
+  "q": "What is the capital city of Australia?",
+  "key": "(?i)canberra"
+ },
+ {
+  "id": "logic-syllogism",
+  "subject": "Logic",
+  "kind": "text",
+  "q": "All roses are flowers. Some flowers fade quickly. Does it logically follow that some roses fade quickly? Answer yes or no.",
+  "key": "(?i)^\\W*no\\b|\\bno\\b"
+ },
+ {
+  "id": "cs-binsearch",
+  "subject": "Algorithms",
+  "kind": "text",
+  "q": "What is the worst-case time complexity of binary search on a sorted array of n elements?",
+  "key": "(?i)log\\s*\\(?\\s*n|O\\(lg n\\)"
+ },
+ {
+  "id": "sql-having",
+  "subject": "Databases",
+  "kind": "text",
+  "q": "Which SQL clause filters groups after aggregation?\nA) WHERE   B) HAVING   C) ORDER BY   D) GROUP BY",
+  "key": "(?i)\\bB\\b|having"
+ },
+ {
+  "id": "bat-ball",
+  "subject": "Reasoning trap",
+  "kind": "text",
+  "q": "A bat and a ball cost $1.10 in total. The bat costs $1.00 more than the ball. How much does the ball cost?",
+  "key": "(?i)(0?\\.05|5\\s*cents|\\$0?\\.05)"
+ },
+ {
+  "id": "osi-tcp",
+  "subject": "Networking",
+  "kind": "text",
+  "q": "At which layer of the OSI model does TCP operate?\nA) Network   B) Transport   C) Session   D) Data link",
+  "key": "(?i)\\bB\\b|transport"
+ },
+ {
+  "id": "determinant",
+  "subject": "Linear algebra",
+  "kind": "text",
+  "q": "What is the determinant of the matrix [[2, 3], [1, 4]]?",
+  "key": "(?<![0-9-])5(?![0-9])"
+ },
+ {
+  "id": "literature",
+  "subject": "Literature",
+  "kind": "text",
+  "q": "Who wrote the novel 'One Hundred Years of Solitude'?",
+  "key": "(?i)m[a\u00e1]rquez"
+ },
+ {
+  "id": "stats-median",
+  "subject": "Statistics",
+  "kind": "text",
+  "q": "What is the median of this data set: 3, 7, 1, 9, 4, 8?",
+  "key": "(?i)(?<![0-9.])5\\.5|5\u00bd"
+ },
+ {
+  "id": "img-pumping",
+  "subject": "Theory of computation",
+  "kind": "image",
+  "q": "Question: Which of these languages is NOT regular?\n\nA) Strings over {a,b} with an even number of a's\nB) { a^n b^n : n >= 0 }\nC) Strings that contain the substring 'abb'\nD) Strings whose length is divisible by 3",
+  "key": "(?i)\\bB\\b|a\\^?n\\s*b\\^?n"
+ },
+ {
+  "id": "img-ohms",
+  "subject": "Physics",
+  "kind": "image",
+  "q": "A 12 V battery is connected across a 4 ohm resistor.\n\nWhat current flows through the resistor?\n\nA) 0.33 A    B) 3 A    C) 16 A    D) 48 A",
+  "key": "(?i)\\bB\\b|\\b3\\s*A\\b|\\b3\\b"
+ },
+ {
+  "id": "img-table",
+  "subject": "Data reading",
+  "kind": "image",
+  "q": "Sales by region (units)\n\n  Region      Q1     Q2\n  North      120    140\n  South       90    210\n  East       150    130\n\nWhich region grew the most from Q1 to Q2?",
+  "key": "(?i)south"
+ },
+ {
+  "id": "img-chem",
+  "subject": "Chemistry",
+  "kind": "image",
+  "q": "What is the oxidation state of sulfur in H2SO4?\n\nA) +2    B) +4    C) +6    D) -2",
+  "key": "(?i)\\bC\\b|\\+\\s*6"
+ },
+ {
+  "id": "img-code",
+  "subject": "Programming",
+  "kind": "image",
+  "q": "def f(n):\n    total = 0\n    for i in range(n):\n        for j in range(i):\n            total += 1\n    return total\n\nWhat does f(5) return?",
+  "key": "(?<![0-9])10(?![0-9])"
+ }
+]
