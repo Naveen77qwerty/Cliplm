@@ -64,7 +64,10 @@ func TestFakeTool(t *testing.T) {
 	case "silent":
 		fmt.Fprintln(os.Stderr, "nothing to say")
 	case "hang":
-		select {}
+		// Sleep rather than block forever: a goroutine with nothing to wait for
+		// trips Go's deadlock detector, which would kill this process with a
+		// stack trace instead of leaving it hanging for the time limit to cut off.
+		time.Sleep(time.Hour)
 	case "needs-tty":
 		if _, err := io.ReadAll(os.Stdin); err != nil {
 			fmt.Fprintln(os.Stderr, "stdin error:", err)
