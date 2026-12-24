@@ -37,3 +37,19 @@ func TestToPNGRejectsGarbage(t *testing.T) {
 		t.Fatal("want error")
 	}
 }
+
+// Which systems keep copied data after the program that copied it exits. On
+// the others cliplm has to leave a holder process behind, so getting this
+// list wrong loses the answer entirely.
+func TestOnlyWindowsAndMacKeepTheClipboardAfterExit(t *testing.T) {
+	for _, goos := range []string{"windows", "darwin"} {
+		if !keepsClipboardAfterExit(goos) {
+			t.Errorf("%s keeps the clipboard itself, so no holder is needed", goos)
+		}
+	}
+	for _, goos := range []string{"linux", "freebsd", "openbsd", "netbsd"} {
+		if keepsClipboardAfterExit(goos) {
+			t.Errorf("%s serves the clipboard from the copying process, so it needs a holder", goos)
+		}
+	}
+}

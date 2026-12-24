@@ -85,7 +85,7 @@ func (System) ReadText(ctx context.Context) (string, error) {
 // text until something else is copied. Windows and macOS keep the data
 // themselves, so we write directly.
 func (System) WriteText(ctx context.Context, text string) error {
-	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+	if keepsClipboardAfterExit(runtime.GOOS) {
 		if err := clipboard.Init(); err != nil {
 			return err
 		}
@@ -93,6 +93,13 @@ func (System) WriteText(ctx context.Context, text string) error {
 		return err
 	}
 	return startHolder(text)
+}
+
+// keepsClipboardAfterExit reports whether the system keeps copied data once
+// the program that copied it has exited. Windows and macOS hand the data to
+// the system; Linux and the BSDs serve it from the copying process.
+func keepsClipboardAfterExit(goos string) bool {
+	return goos == "windows" || goos == "darwin"
 }
 
 func startHolder(text string) error {
