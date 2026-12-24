@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -228,5 +229,74 @@ func TestComplaintPrefersTheLastLines(t *testing.T) {
 	}
 	if got := complaint("", ""); got != "no output" {
 		t.Fatalf("got %q", got)
+	}
+}
+
+// On Windows the AI tools are installed as .cmd shims, which Windows runs
+// through cmd.exe. These tests pin which tools that applies to; they run the
+// same way on every operating system so no platform goes unchecked.
+func TestOnlyWindowsShimsRewriteArguments(t *testing.T) {
+	cases := []struct {
+		goos, bin string
+		want      bool
+	}{
+		{"windows", `C:\Users\me\AppData\Roaming\npm\claude.cmd`, true},
+		{"windows", `C:\tools\opencode.CMD`, true}, // the extension may be in capitals
+		{"windows", `C:\tools\agy.bat`, true},
+		{"windows", `C:\Program Files\codex\codex.exe`, false},
+		{"linux", "/usr/bin/claude", false},
+		{"darwin", "/opt/homebrew/bin/claude", false},
+		// A file merely called .cmd is harmless anywhere but Windows.
+		{"linux", "/home/me/bin/claude.cmd", false},
+	}
+	for _, c := range cases {
+		if got := rewritesArguments(c.goos, c.bin); got != c.want {
+			t.Errorf("rewritesArguments(%q, %q) = %v, want %v", c.goos, c.bin, got, c.want)
+		}
+	}
+}
+
+// shimPath writes a .cmd file that forwards to this test binary, the way the
+// shims npm installs for claude and opencode forward to node. On Windows it is
+// a real batch file, so the test goes through cmd.exe exactly as a user's tool
+// would; elsewhere it is the equivalent shell script.
+func shimPath(t *testing.T) string {
+	t.Helper()
+	shim := filepath.Join(t.TempDir(), "faketool.cmd")
+	script := "#!/bin/sh\nexec \"" + os.Args[0] + "\" \"$@\"\n"
+	if runtime.GOOS == "windows" {
+		script = "@echo off\r\n\"" + os.Args[0] + "\" %*\r\n"
+	}
+	if err := os.WriteFile(shim, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return shim
+}
+
+func shimTool(t *testing.T, mode string, argv ...string) *Command {
+	t.Helper()
+	t.Setenv("CLIPLM_FAKE_TOOL", mode)
+	args := append([]string{shimPath(t), "-test.run=TestFakeTool", "--"}, argv...)
+	return &Command{ProviderName: "fake", Argv: args, Timeout: 10 * time.Second, goos: "windows"}
+}
+
+// cmd.exe substitutes every %VAR% it recognises in a batch file's arguments,
+// so a question mentioning one would reach the model altered, and the value
+// of that variable would leak into the prompt. Standard input is untouched.
+func TestWindowsShimGetsThePromptOnStandardInput(t *testing.T) {
+	const question = "Why does %PATH% matter and what is %USERNAME% for?"
+	got, err := shimTool(t, "echo-stdin", "-p", "{prompt}").Ask(background, Request{Text: question})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != question {
+		t.Errorf("the question reached the tool altered:\n got %q\nwant %q", got, question)
+	}
+}
+
+func TestWindowsShimDropsThePromptArgument(t *testing.T) {
+	got, err := shimTool(t, "echo-args", "-p", "{prompt}").Ask(background, Request{Text: "hello"})
+	if err != nil || got != "-p" {
+		t.Fatalf("got %q, %v; want the {prompt} argument left out", got, err)
 	}
 }

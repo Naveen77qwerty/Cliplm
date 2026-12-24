@@ -5,10 +5,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -31,6 +33,34 @@ type Command struct {
 	Argv         []string
 	ImageArgv    []string
 	Timeout      time.Duration
+
+	// goos overrides the operating system in tests; empty means this one.
+	goos string
+}
+
+// operatingSystem is the system the tool will be started on.
+func (c *Command) operatingSystem() string {
+	if c.goos != "" {
+		return c.goos
+	}
+	return runtime.GOOS
+}
+
+// rewritesArguments reports whether the system starts this tool through a
+// command interpreter that alters its arguments on the way. Windows runs .bat
+// and .cmd files through cmd.exe, which substitutes every %VAR% it recognises,
+// so a question mentioning one would reach the tool altered and the value of
+// that variable would leak into the prompt. Every other system hands the
+// arguments to the program untouched.
+func rewritesArguments(goos, bin string) bool {
+	if goos != "windows" {
+		return false
+	}
+	switch strings.ToLower(filepath.Ext(bin)) {
+	case ".bat", ".cmd":
+		return true
+	}
+	return false
 }
 
 func (c *Command) Name() string { return c.ProviderName }
@@ -53,15 +83,15 @@ func (c *Command) Ask(ctx context.Context, req Request) (string, error) {
 	}
 	defer cleanup()
 
-	prompt := buildPrompt(req)
-	args, promptInArgs := expand(argv, prompt, imagePath)
-
 	// A tool given as a bare name has to be found on PATH, which is often
 	// shorter for a program started by a keyboard shortcut than in a terminal.
-	bin, err := exec.LookPath(args[0])
+	bin, err := exec.LookPath(argv[0])
 	if err != nil {
-		return "", fmt.Errorf("could not find %q; use its full path in the config: %w", args[0], err)
+		return "", fmt.Errorf("could not find %q; use its full path in the config: %w", argv[0], err)
 	}
+
+	prompt := buildPrompt(req)
+	args, promptInArgs := expand(argv, prompt, imagePath, !rewritesArguments(c.operatingSystem(), bin))
 
 	limit := orDefault(c.Timeout, 5*time.Minute)
 	ctx, cancel := context.WithTimeout(ctx, limit)
@@ -73,7 +103,12 @@ func (c *Command) Ask(ctx context.Context, req Request) (string, error) {
 	// refused, and an unrelated directory would feed them stray project files.
 	cmd.Dir = workdir
 	if !promptInArgs {
-		cmd.Stdin = strings.NewReader(prompt)
+		stdin, err := promptFile(prompt)
+		if err != nil {
+			return "", err
+		}
+		defer func() { name := stdin.Name(); stdin.Close(); os.Remove(name) }()
+		cmd.Stdin = stdin
 	}
 	// Ask for plain output, and make sure the tool does not wait for a
 	// terminal that a keyboard shortcut never gives it.
@@ -136,17 +171,45 @@ func buildPrompt(req Request) string {
 }
 
 // expand fills in the placeholders and reports whether the prompt was put in
-// the arguments rather than left for standard input.
-func expand(argv []string, prompt, imagePath string) (args []string, promptInArgs bool) {
-	args = make([]string, len(argv))
-	for i, a := range argv {
+// the arguments rather than left for standard input. When keepPrompt is false
+// the arguments holding {prompt} are left out altogether and the question goes
+// to standard input, which no system rewrites.
+func expand(argv []string, prompt, imagePath string, keepPrompt bool) (args []string, promptInArgs bool) {
+	args = make([]string, 0, len(argv))
+	for _, a := range argv {
 		if strings.Contains(a, "{prompt}") {
+			if !keepPrompt {
+				continue
+			}
 			promptInArgs = true
 			a = strings.ReplaceAll(a, "{prompt}", prompt)
 		}
-		args[i] = strings.ReplaceAll(a, "{image}", imagePath)
+		args = append(args, strings.ReplaceAll(a, "{image}", imagePath))
 	}
 	return args, promptInArgs
+}
+
+// promptFile saves the question and hands back an open file to use as the
+// tool's standard input. The tool is given a file rather than a pipe because
+// on Windows these tools are .cmd shims, which cmd.exe runs without passing on
+// the end of a pipe: a tool reading one would wait for input that never
+// finishes. A file always has an end. It is kept outside the working directory
+// so the tool does not find it sitting next to the screenshot.
+func promptFile(prompt string) (*os.File, error) {
+	f, err := os.CreateTemp("", "cliplm-prompt-*.txt")
+	if err != nil {
+		return nil, fmt.Errorf("could not save the question for the tool to read: %w", err)
+	}
+	if _, err := f.WriteString(prompt); err == nil {
+		_, err = f.Seek(0, io.SeekStart)
+	}
+	if err != nil {
+		name := f.Name()
+		f.Close()
+		os.Remove(name)
+		return nil, fmt.Errorf("could not save the question for the tool to read: %w", err)
+	}
+	return f, nil
 }
 
 // prepareWorkspace makes an empty directory for the tool to run in, holding
